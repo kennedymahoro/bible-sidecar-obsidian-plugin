@@ -3,6 +3,8 @@ import type { BibleReference } from "./references";
 import { getBibleBookOrder } from "./references";
 
 export const BibleViewType = "bible-view";
+const BOOK_CODES = "GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV".split(" ");
+
 
 export type BibleProvider = "bolls" | "helloao";
 
@@ -665,8 +667,36 @@ export class BibleView extends ItemView {
 		books: BibleBook[]
 	): Promise<void> {
 		const content = await this.getChapterContent(book, chapter);
+		this.layout = Array.isArray(content) ? await this.getParagraphLayout(book, chapter) : new Map();
 		chapterContainer.empty();
 		this.processChapterContent(content, chapterContainer, book, chapter, books);
+	}
+
+		private layout = new Map<number, string>();
+
+	// Bolls sends no paragraph data, so borrow breaks and headings from the BSB
+	private async getParagraphLayout(book: BibleBook, chapter: number): Promise<Map<number, string>> {
+		const layout = new Map<number, string>();
+		try {
+			const response = await requestUrl(
+				`https://bible.helloao.org/api/BSB/${BOOK_CODES[book.order - 1]}/${chapter}.json`
+			);
+			const payload: HelloAOChapter = response.json;
+			let pending: string | null = null;
+			for (const block of payload.chapter.content) {
+				if (block.type === "heading") {
+					pending = this.getHelloAOInlineText(block.content);
+				} else if (block.type === "line_break") {
+					pending = pending || "";
+				} else if (block.type === "verse" && pending !== null) {
+					layout.set(block.number, pending);
+					pending = null;
+				}
+			}
+		} catch (error) {
+			console.warn("Bible Sidecar: no paragraph layout", error);
+		}
+		return layout;
 	}
 
 	processChapterContent(
@@ -757,10 +787,15 @@ export class BibleView extends ItemView {
 				continue;
 			}
 			const verseText = this.normalizeVerseText(verse.text);
+						const heading = this.layout.get(verseNumber);
+			if (heading && this.activeBibleLanguage === "en") {
+				container.createEl("h3", { text: heading });
+			} else if (heading !== undefined) {
+				container.createDiv({ cls: "bible-block-break" });
+			}
 			const formattedVerse = container.createEl("span", { cls: "verse" });
-			formattedVerse.appendChild(
-				document.createTextNode(`${this.convertToSuperscript(verse.verse)} `)
-			);
+			formattedVerse.createEl("sup", { text: verse.verse });
+			formattedVerse.appendChild(document.createTextNode(" "));
 			this.appendVerseText(formattedVerse, verse.text);
 			this.bindVerseSelection(
 				formattedVerse,
@@ -1052,6 +1087,7 @@ export class BibleView extends ItemView {
 		chapterNumber: number
 	): void {
 		element.addEventListener("click", () => {
+			element.dataset.verse = String(verseNumber);
 			element.classList.toggle("active-verse");
 			if (element.classList.contains("active-verse")) {
 				selectedVerses.set(verseNumber, verseText);

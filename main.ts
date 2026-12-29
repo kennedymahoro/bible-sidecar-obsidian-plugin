@@ -14,6 +14,8 @@ import {
 	BibleReference,
 	processBibleReferencesInElement,
 	readBibleReferenceFromElement,
+	createBibleReferenceRegex,
+	parseBibleReferenceMatch,
 } from "./references";
 
 export interface BibleSidecarSettings {
@@ -286,6 +288,7 @@ export default class BibleSidecarPlugin extends Plugin {
 		this.setupReferencePreviews();
 
 		this.initLeaf();
+
 	}
 
 	onunload(): void {
@@ -301,7 +304,7 @@ export default class BibleSidecarPlugin extends Plugin {
 			return;
 		}
 
-		const rightLeaf = this.app.workspace.getRightLeaf(false);
+		const rightLeaf = this.app.workspace.getLeftLeaf(false);
 		if (rightLeaf) {
 			await rightLeaf.setViewState({
 				type: BibleViewType,
@@ -313,6 +316,31 @@ export default class BibleSidecarPlugin extends Plugin {
 			this.app.workspace.getLeavesOfType(BibleViewType)[0]
 		);
 	};
+
+	// Send links like [[John 1:3]] to the sidecar instead of opening a note
+	private registerBibleLinks(): void {
+		const workspace = this.app.workspace;
+		const original = workspace.openLinkText;
+		workspace.openLinkText = async (linktext, sourcePath, newLeaf, state) => {
+			const match = createBibleReferenceRegex().exec(linktext);
+			const reference = match && match[0] === linktext.trim()
+				? parseBibleReferenceMatch(match)
+				: null;
+			if (reference) {
+				await this.openBibleReference(reference);
+				return;
+			}
+			await original.call(workspace, linktext, sourcePath, newLeaf, state);
+		};
+		this.register(() => (workspace.openLinkText = original));
+
+		// Close a sidecar left over on the right side
+		workspace.onLayoutReady(() => {
+			for (const leaf of workspace.getLeavesOfType(BibleViewType)) {
+				if (leaf.getRoot() !== workspace.leftSplit) leaf.detach();
+			}
+		});
+	}
 
 	initLeaf(): void {
 		if (this.app.workspace.getLeavesOfType(BibleViewType).length) {
@@ -340,6 +368,7 @@ export default class BibleSidecarPlugin extends Plugin {
 			}
 		});
 		this.registerEditorExtension(buildBibleReferenceEditorExtension());
+		this.registerBibleLinks();
 
 		if (!Platform.isMobileApp) {
 			this.registerDomEvent(document, "mouseover", (event: MouseEvent) => {
@@ -732,6 +761,11 @@ export default class BibleSidecarPlugin extends Plugin {
 			await view.setActiveTranslationState(translationState);
 		}
 		await view.openReference(reference);
+		if (reference.vStart !== null) {
+			view.containerEl
+				.querySelector(`[data-verse="${reference.vStart}"]`)
+				?.scrollIntoView({ block: "center" });
+		}
 	}
 
 	public async renderBibleReferencePreview(
@@ -1088,7 +1122,7 @@ export default class BibleSidecarPlugin extends Plugin {
 			return existingView;
 		}
 
-		const rightLeaf = this.app.workspace.getRightLeaf(false);
+		const rightLeaf = this.app.workspace.getLeftLeaf(false);
 		if (!rightLeaf) {
 			return null;
 		}

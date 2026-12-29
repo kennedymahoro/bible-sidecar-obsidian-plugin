@@ -456,6 +456,14 @@ If your plugin does not need CSS, delete this file.
 	outline: none;
 }
 
+[data-type="bible-view"] .bible-block-break {
+	height: 0.8em;
+}
+[data-type="bible-view"] .chapter-content h3 {
+	font-size: var(--font-ui-medium);
+	margin: 1.4em 0 0.5em;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.bible-sidecar-ref,
 	.bible-sidecar-ref-popover {
