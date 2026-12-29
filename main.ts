@@ -317,15 +317,26 @@ export default class BibleSidecarPlugin extends Plugin {
 		);
 	};
 
+		private parseBibleLink(linktext: string): BibleReference | null {
+		const find = (value: string) => {
+			const pattern = createBibleReferenceRegex().source;
+			const match = new RegExp(`^(?:${pattern})$`, "i").exec(value);
+			return match ? parseBibleReferenceMatch(match) : null;
+		};
+		const text = linktext.trim();
+		const reference = find(text);
+		if (reference) return reference;
+		// A book name alone opens chapter 1, unless a note has that name
+		if (this.app.metadataCache.getFirstLinkpathDest(text, "")) return null;
+		return find(`${text} 1`);
+	}
+
 	// Send links like [[John 1:3]] to the sidecar instead of opening a note
 	private registerBibleLinks(): void {
 		const workspace = this.app.workspace;
 		const original = workspace.openLinkText;
 		workspace.openLinkText = async (linktext, sourcePath, newLeaf, state) => {
-			const match = createBibleReferenceRegex().exec(linktext);
-			const reference = match && match[0] === linktext.trim()
-				? parseBibleReferenceMatch(match)
-				: null;
+			const reference = this.parseBibleLink(linktext);
 			if (reference) {
 				await this.openBibleReference(reference);
 				return;
@@ -1459,20 +1470,25 @@ export default class BibleSidecarPlugin extends Plugin {
 				(translation) => translation.short_name === helloTranslation.shortName
 			);
 			group.translations.push({
-				short_name: hasShortNameCollision ? helloTranslation.id : helloTranslation.shortName,
+				short_name: hasShortNameCollision
+					? helloTranslation.id
+					: helloTranslation.shortName || helloTranslation.id,
 				full_name: helloTranslation.name,
 				helloAOTranslationId: helloTranslation.id,
 			});
 		}
 
 		for (const group of groups.values()) {
-			group.translations.sort((a, b) => a.short_name.localeCompare(b.short_name));
+			group.translations.sort((a, b) =>
+				String(a.short_name ?? "").localeCompare(String(b.short_name ?? ""))
+			);
 		}
 
 		this.mergedCatalog = [...groups.values()].sort((a, b) =>
-			a.label.localeCompare(b.label)
+			String(a.label ?? "").localeCompare(String(b.label ?? ""))
 		);
 	}
+	
 
 	private getBollsLanguageKey(language: string): string {
 		const legacyLanguage = Object.entries(LEGACY_LANGUAGE_KEYS).find(
